@@ -7580,6 +7580,68 @@ function hoursScreen(){
 
   loadShiftState();
 
+  // ── Holiday days ──
+  // Not derived from the rota: WorkSapp only lists shifts, so a day off
+  // looks the same whether it's unscheduled or booked leave. Logged here
+  // by hand, same append/remove pattern as hoursLog, under its own key so
+  // save()'s update() never touches the rest of appData.
+  const HOL_ALLOWANCE_DEFAULT = 28; // UK statutory baseline incl. bank holidays
+  const holidayAllowance = () => parseFloat(appData.holidayAllowance) || HOL_ALLOWANCE_DEFAULT;
+  const holidaysTaken = () => appData.holidaysTaken || [];
+
+  const holCard = el('div',{class:'card',style:{marginBottom:'var(--s3)'}});
+  const holStat = el('div',{style:{fontSize:'14px',color:'var(--ink-2)',marginBottom:'var(--s3)'}});
+  const holAllowLabel = el('div',{style:{fontSize:'12px',color:'var(--text3)',marginBottom:'6px'}},'Allowance (days/year)');
+  const holAllowInput = el('input',{inputmode:'numeric',style:{marginBottom:'8px'}});
+  const holAllowBtn = el('button',{class:'btn-primary',style:{fontSize:'14px',padding:'12px',marginBottom:'var(--s3)'}},'Save allowance');
+  const holAddLabel = el('div',{style:{fontSize:'12px',color:'var(--text3)',marginBottom:'6px'}},'Log a day taken');
+  const holDateInput = el('input',{type:'date',style:{marginBottom:'8px'}});
+  const holNoteInput = el('input',{placeholder:'Note (optional)',style:{marginBottom:'8px'}});
+  const holAddBtn = el('button',{class:'btn-primary',style:{fontSize:'14px',padding:'12px'}},'Log holiday day');
+  const holList = el('div',{style:{marginTop:'var(--s3)'}});
+
+  function renderHoliday(){
+    const year = String(new Date().getFullYear());
+    const thisYear = holidaysTaken().filter(h=>(h.date||'').slice(0,4)===year);
+    const allowance = holidayAllowance(), used = thisYear.length, remaining = allowance - used;
+    holStat.textContent = used+' of '+allowance+' used this year · '+remaining+' left';
+    holAllowInput.value = String(allowance);
+    holList.innerHTML='';
+    for(const h of [...thisYear].sort((a,b)=>(b.date||'').localeCompare(a.date||''))){
+      const when = h.date ? new Date(h.date+'T00:00:00').toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'}) : h.date;
+      const row = el('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'center',padding:'6px 0',fontSize:'13px',color:'var(--text2)'}});
+      const removeBtn = el('button',{style:{background:'var(--red-dim)',color:'var(--red)',padding:'5px 10px',borderRadius:'8px',fontSize:'12px',fontWeight:'600',border:'1px solid var(--red)'}},'Remove');
+      removeBtn.addEventListener('click', async()=>{
+        await save({...appData, holidaysTaken:holidaysTaken().filter(x=>x.id!==h.id)});
+        renderHoliday();
+      });
+      row.append(el('span',{}, when + (h.note?' — '+h.note:'')), removeBtn);
+      holList.append(row);
+    }
+    if(!thisYear.length) holList.append(el('div',{style:{fontSize:'13px',color:'var(--text3)'}},'None logged yet this year.'));
+  }
+
+  holAllowBtn.addEventListener('click', async()=>{
+    const n = parseFloat(holAllowInput.value)||HOL_ALLOWANCE_DEFAULT;
+    await save({...appData, holidayAllowance:n});
+    renderHoliday();
+  });
+  holAddBtn.addEventListener('click', async()=>{
+    if(!holDateInput.value) return;
+    const entry = {id:uid(), date:holDateInput.value, note:holNoteInput.value.trim()||null};
+    await save({...appData, holidaysTaken:[...holidaysTaken(), entry]});
+    holDateInput.value=''; holNoteInput.value='';
+    renderHoliday();
+  });
+
+  holCard.append(
+    el('div',{class:'t-eyebrow',style:{marginBottom:'var(--s2)'}},'Holiday days'),
+    holStat, holAllowLabel, holAllowInput, holAllowBtn,
+    holAddLabel, holDateInput, holNoteInput, holAddBtn, holList
+  );
+  renderHoliday();
+  content.append(holCard);
+
   // ── Existing hours tracker below ──
 
   const weeks = appData.hoursLog || [];
